@@ -157,7 +157,11 @@ export async function openFolder() {
     return;
   }
   const path = await pickFolder();
-  if (!path) return;
+  if (path) await openFolderAt(path);
+}
+
+/** Show `path` as the sidebar workspace (Open Folder…, session restore). */
+export async function openFolderAt(path: string) {
   setFolderPath(path);
   setFolderName(path.replace(/\\/g, "/").split("/").pop() ?? path);
   setFileTree(await watchTree(path));
@@ -214,26 +218,39 @@ async function handleMissingFile(p: string): Promise<boolean> {
 
 export async function openFile(path?: string) {
   const p = path ?? (await pickMarkdownFile());
-  if (!p) return;
+  if (p) await openPath(p, false);
+}
+
+/**
+ * Open a file as session restore does: a missing, moved or unreadable file is
+ * skipped without a dialog, so one stale path can't hold up startup. Autosave
+ * recovery is still offered, as for any open. Resolves true once it is open.
+ */
+export async function openFileQuietly(path: string): Promise<boolean> {
+  return openPath(path, true);
+}
+
+async function openPath(p: string, quiet: boolean): Promise<boolean> {
   const existing = findTabByPath(p);
-  if (existing !== undefined) { switchTab(existing); return; }
+  if (existing !== undefined) { switchTab(existing); return true; }
   // A Recent entry can point at a file that has since been deleted or moved.
   // Without this the invoke below rejects unhandled and the click does nothing.
   if (!(await pathExists(p))) {
-    await handleMissingFile(p);
-    return;
+    if (!quiet) await handleMissingFile(p);
+    return false;
   }
   let ed: EncodedDoc;
   try {
     ed = await readFileEncoded(p);
   } catch (e) {
+    if (quiet) return false;
     // Raced with a delete, or unreadable for another reason (permissions).
     if (!(await pathExists(p))) {
       await handleMissingFile(p);
-      return;
+      return false;
     }
     await alertDialog(String(e));
-    return;
+    return false;
   }
   // Offer to recover newer autosaved content from a previous session.
   const shadow = await shadowFor(p, ed.content);
@@ -247,6 +264,7 @@ export async function openFile(path?: string) {
     await applyOpened(p, ed);
   }
   await addRecentFile(p);
+  return true;
 }
 
 const fileName0 = (p: string) => p.replace(/\\/g, "/").split("/").pop() || p;

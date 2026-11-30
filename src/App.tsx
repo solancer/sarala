@@ -33,6 +33,7 @@ import VoiceCommands from "./components/VoiceCommands";
 import { aiPanelOpen, aiRailVisible } from "./ai/config";
 import { flushChatSaves } from "./ai/session";
 import { initSettings } from "./settings";
+import { restoreLastSession, trackSession, freezeSessionRecording } from "./session";
 import { base16ToCss } from "./base16";
 import { autoCheckForUpdates } from "./updater";
 import {
@@ -130,7 +131,8 @@ export default function App() {
     });
     // Show the (hidden) window only after the saved theme has been applied and
     // painted: two frames, so the themed frame is on screen, not just queued.
-    void initSettings().finally(() =>
+    const settingsReady = initSettings();
+    void settingsReady.finally(() =>
       requestAnimationFrame(() => requestAnimationFrame(() => void revealWindow())));
     // Safety net: no link anywhere may navigate the webview itself (it would
     // replace the whole app with the page). Components open links on purpose
@@ -194,6 +196,7 @@ export default function App() {
       // Confirm before closing a window with unsaved changes.
       let unclose: (() => void) | undefined;
       let unopen: (() => void) | undefined;
+      let stopSession: (() => void) | undefined;
       let disposed = false;
       import("@tauri-apps/api/window").then(async ({ getCurrentWindow }) => {
         const win = getCurrentWindow();
@@ -206,6 +209,7 @@ export default function App() {
             // Saved or deliberately discarded: drop the autosave shadow so the
             // next launch doesn't offer to "recover" these changes. (A crash
             // skips this handler, so genuine crash recovery still works.)
+            freezeSessionRecording();
             for (const tab of dirty) removeTab(tab.id);
             await Promise.all(dirty.map((tab) => discardShadowFor(tab.filePath)));
             await win.destroy();
@@ -224,6 +228,7 @@ export default function App() {
             sessionStorage.setItem(RECOVERY_ASKED, "1");
           } catch { /* storage unavailable: ask, as before */ }
           const cands = asked ? [] : await findRecoverable();
+          let recovered: number | undefined;
           if (cands.length) {
             const newest = cands[0];
             const extra = cands.length > 1
@@ -235,9 +240,15 @@ export default function App() {
             // Restore the newest and keep the rest for per-file recovery. On
             // decline, keep them all but marked declined, so this prompt
             // doesn't return while opening the file still offers recovery.
-            if (ok) await restoreSession(newest);
+            if (ok) { await restoreSession(newest); recovered = activeTabId(); }
             else await declineShadows(cands);
           }
+
+          // Settings > Files > On startup. Once per app session, like the
+          // recovery prompt, and before Finder requests are taken so a file
+          // opened from Finder ends up in front.
+          await settingsReady.catch(() => {});
+          if (!asked && !disposed) await restoreLastSession(recovered);
 
           // Once per launch (main window only, after any recovery prompt),
           // quietly check the updater endpoint; opens UpdateModal if a newer
@@ -248,6 +259,9 @@ export default function App() {
         // Wait for startup recovery before opening Finder requests, so its
         // restore cannot replace a document the user just asked to open.
         if (disposed) return;
+        await settingsReady.catch(() => {});
+        if (disposed) return;
+        stopSession = trackSession();
         const [{ invoke }, { listen }] = await Promise.all([
           import("@tauri-apps/api/core"), import("@tauri-apps/api/event"),
         ]);
@@ -289,7 +303,7 @@ export default function App() {
       // Autosave shadows of dirty (saved) documents.
       startAutosave();
 
-      onCleanup(() => { disposed = true; unlisten?.(); undrop?.(); unclose?.(); unwatch?.(); untree?.(); untouch?.(); unopen?.(); });
+      onCleanup(() => { disposed = true; stopSession?.(); unlisten?.(); undrop?.(); unclose?.(); unwatch?.(); untree?.(); untouch?.(); unopen?.(); });
     } else if (web) {
       const external = onExternalChange((path, deleted) => setTabExternalChange(path, deleted));
       const tree = onTreeChange((root, next) => { if (root === folderPath()) setFileTree(next); });

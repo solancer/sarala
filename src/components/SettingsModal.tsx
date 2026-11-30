@@ -16,7 +16,8 @@ import ModalFrame from "./ModalFrame";
  */
 
 import { For, Show, createEffect, createMemo, createSignal, untrack, type JSX } from "solid-js";
-import { web } from "../platform";
+import { web, isTauri } from "../platform";
+import { startupMode, chooseStartupMode } from "../session";
 import {
   proseFont, setProseFont, monoFont, setMonoFont,
   spellcheckOn, smartPunctuation, preserveBreaks, lineEnding, finalNewline,
@@ -159,7 +160,7 @@ const ALL_SECTIONS = (): Section[] => [
       },
       {
         kind: "select", id: "sidebar_tab", label: "Sidebar opens on",
-        desc: "The tab shown when a window starts.",
+        desc: "The tab shown when a window starts, unless a restored session brings back its own.",
         get: defaultSidebarTab,
         options: [
           { value: "files", label: "Files" },
@@ -270,6 +271,17 @@ const ALL_SECTIONS = (): Section[] => [
     id: "files",
     label: "Files",
     rows: [
+      {
+        kind: "select", id: "startup", label: "On startup",
+        desc: "Reopen the last folder and open files when Sarala starts.",
+        when: () => isTauri,
+        get: startupMode,
+        options: [
+          { value: "blank", label: "Start blank" },
+          { value: "restore", label: "Restore last session" },
+        ],
+        run: (v) => chooseStartupMode(v === "restore" ? "restore" : "blank"),
+      },
       {
         kind: "select", id: "autosave", label: "Autosave",
         desc: "Write saved documents back to disk.",

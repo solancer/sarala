@@ -21,6 +21,7 @@ import type { ExportPreset, PdfOptions } from "./export";
 import type { Base16Scheme } from "./base16";
 import { hydrateAiSettings } from "./ai/config";
 import { hydrateVoiceSettings } from "./voice/config";
+import { hydrateSessionSettings } from "./session";
 
 export interface ExportMemo {
   /** Menu id of the export command, e.g. "file.export.docx". */
@@ -178,6 +179,7 @@ function hydrateStore() {
   applyMonoFont(mono);
   hydrateAiSettings();
   hydrateVoiceSettings();
+  hydrateSessionSettings();
   bumpRenderEpoch();
 }
 
