@@ -1,6 +1,6 @@
 cask "sarala" do
-  version "1.7.1"
-  sha256 "3dd79d36af38075f32b317eee9ae2ad32ae957fd42f5357a0ef5e4cf2af62249"
+  version "1.8.0"
+  sha256 "61d72faa4226dab87b68a8fc7e1049b308407f101c1b792a2ab179a3f777297d"
 
   url "https://github.com/solancer/sarala/releases/download/v#{version}/Sarala_#{version}_universal.dmg"
   name "Sarala"
