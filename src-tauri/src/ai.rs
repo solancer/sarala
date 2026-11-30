@@ -132,6 +132,89 @@ impl Agent {
     }
 }
 
+/// Whether a key from the `env` block of Claude Code's settings picks the API
+/// provider, endpoint, credentials, models or network path, and so should
+/// reach a `--restricted` run. Anything else in that block (feature switches,
+/// tool tweaks) stays out: restricted mode skips the settings file on purpose.
+fn claude_env_key_forwarded(key: &str) -> bool {
+    const EXACT: &[&str] = &[
+        "CLAUDE_CODE_USE_BEDROCK",
+        "CLAUDE_CODE_USE_VERTEX",
+        "CLAUDE_CODE_USE_FOUNDRY",
+        "CLAUDE_CODE_SKIP_BEDROCK_AUTH",
+        "CLAUDE_CODE_SKIP_VERTEX_AUTH",
+        "CLAUDE_CODE_SKIP_FOUNDRY_AUTH",
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "CLAUDE_CODE_CLIENT_CERT",
+        "CLAUDE_CODE_CLIENT_KEY",
+        "CLAUDE_CODE_CLIENT_KEY_PASSPHRASE",
+        "CLAUDE_CODE_MAX_OUTPUT_TOKENS",
+        "CLOUD_ML_REGION",
+        "GOOGLE_APPLICATION_CREDENTIALS",
+        "API_TIMEOUT_MS",
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "NO_PROXY",
+        "NODE_EXTRA_CA_CERTS",
+    ];
+    const PREFIXES: &[&str] = &["ANTHROPIC_", "AWS_", "VERTEX_REGION_"];
+    let upper = key.to_ascii_uppercase();
+    EXACT.contains(&upper.as_str()) || PREFIXES.iter().any(|p| upper.starts_with(p))
+}
+
+/// What a `--restricted` Claude Code run needs from the user's settings to
+/// reach the same API as in a terminal: the provider and credential variables
+/// of the `env` block, and the `apiKeyHelper` command if one is set.
+struct ClaudeForwarded {
+    env: Vec<(String, String)>,
+    api_key_helper: Option<String>,
+}
+
+fn claude_forwarded(settings: &serde_json::Value) -> ClaudeForwarded {
+    let env = settings
+        .get("env")
+        .and_then(|e| e.as_object())
+        .map(|m| {
+            m.iter()
+                .filter(|(k, _)| claude_env_key_forwarded(k))
+                .filter_map(|(k, v)| match v {
+                    serde_json::Value::String(s) => Some((k.clone(), s.clone())),
+                    serde_json::Value::Number(n) => Some((k.clone(), n.to_string())),
+                    serde_json::Value::Bool(b) => Some((k.clone(), b.to_string())),
+                    _ => None,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let api_key_helper = settings
+        .get("apiKeyHelper")
+        .and_then(|h| h.as_str())
+        .map(str::trim)
+        .filter(|h| !h.is_empty())
+        .map(str::to_string);
+    ClaudeForwarded {
+        env,
+        api_key_helper,
+    }
+}
+
+/// Claude Code's user settings (`$CLAUDE_CONFIG_DIR/settings.json`, else
+/// `~/.claude/settings.json`), read fresh each turn so edits apply at once.
+fn claude_user_settings() -> ClaudeForwarded {
+    let dir = std::env::var_os("CLAUDE_CONFIG_DIR")
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .or_else(|| std::env::var_os("USERPROFILE"))
+                .map(|h| PathBuf::from(h).join(".claude"))
+        });
+    let settings = dir
+        .and_then(|d| fs::read_to_string(d.join("settings.json")).ok())
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or(serde_json::Value::Null);
+    claude_forwarded(&settings)
+}
+
 /// The user's login-shell PATH, asked for once per launch. A GUI app on macOS
 /// (and some Linux launchers) starts with a bare PATH, so anything the user's
 /// shell profile adds (nvm, fnm, asdf, a custom npm prefix…) would be missed.
@@ -672,6 +755,18 @@ pub fn ai_agent_run(
     let mut cmd = base_command(&bin);
     cmd.current_dir(&dir)
         .args(agent.run_args(&prompt, session, model));
+    if agent == Agent::ClaudeCode {
+        // --restricted skips ~/.claude/settings.json, which is where a custom
+        // endpoint and token usually live (its `env` block). Pass those on as
+        // process environment, never as arguments, so tokens stay out of the
+        // process list and of anything Sarala logs.
+        let fwd = claude_user_settings();
+        cmd.envs(fwd.env);
+        if let Some(helper) = fwd.api_key_helper {
+            cmd.arg("--settings")
+                .arg(serde_json::json!({ "apiKeyHelper": helper }).to_string());
+        }
+    }
     spawn_streaming(app, &runs, request_id, cmd, Some(doc_path))
 }
 
@@ -724,7 +819,36 @@ pub fn ai_agent_forget(app: AppHandle, workspace_id: String) -> Result<(), Strin
 
 #[cfg(test)]
 mod tests {
-    use super::{fnv1a, status_blocking, Agent};
+    use super::{claude_forwarded, fnv1a, status_blocking, Agent};
+
+    #[test]
+    fn claude_forwards_only_provider_settings() {
+        let s = serde_json::json!({
+            "env": {
+                "ANTHROPIC_BASE_URL": "https://proxy.example",
+                "ANTHROPIC_AUTH_TOKEN": "t",
+                "CLAUDE_CODE_USE_BEDROCK": 1,
+                "HTTPS_PROXY": "http://p:8080",
+                "CLAUDE_CODE_ENABLE_SOMETHING": "1",
+                "PATH": "/evil"
+            },
+            "apiKeyHelper": " ~/bin/key.sh ",
+            "hooks": {}
+        });
+        let f = claude_forwarded(&s);
+        let keys: Vec<&str> = f.env.iter().map(|(k, _)| k.as_str()).collect();
+        assert!(keys.contains(&"ANTHROPIC_BASE_URL"));
+        assert!(keys.contains(&"ANTHROPIC_AUTH_TOKEN"));
+        assert!(keys.contains(&"HTTPS_PROXY"));
+        assert!(f
+            .env
+            .contains(&("CLAUDE_CODE_USE_BEDROCK".into(), "1".into())));
+        assert!(!keys.contains(&"PATH"));
+        assert!(!keys.contains(&"CLAUDE_CODE_ENABLE_SOMETHING"));
+        assert_eq!(f.api_key_helper.as_deref(), Some("~/bin/key.sh"));
+        let none = claude_forwarded(&serde_json::Value::Null);
+        assert!(none.env.is_empty() && none.api_key_helper.is_none());
+    }
 
     #[test]
     fn chat_file_hash_is_stable() {

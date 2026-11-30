@@ -314,7 +314,11 @@ const SIGN_IN_HINT = /(log ?in|sign ?in|auth|unauthori[sz]ed|credential|token|\b
 function describeFailure(agent: AgentId, exit: RunExit, parserError: string | null): string {
   const tail = exit.stderr?.trim().split("\n").filter(Boolean).slice(-3).join(" ") ?? "";
   let msg = parserError || tail || `${agentInfo(agent).label} exited with code ${exit.code ?? "?"}.`;
-  if (SIGN_IN_HINT.test(msg)) msg += " You can sign in from Settings > AI.";
+  if (SIGN_IN_HINT.test(msg)) {
+    msg += agent === "claude-code"
+      ? " Sign in from Settings > AI, or if you use your own API endpoint, check that ANTHROPIC_BASE_URL and ANTHROPIC_AUTH_TOKEN (or ANTHROPIC_API_KEY) are set in the env block of ~/.claude/settings.json."
+      : " You can sign in from Settings > AI.";
+  }
   return msg;
 }
 
