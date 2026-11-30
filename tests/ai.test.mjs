@@ -99,6 +99,33 @@ test("Copilot CLI: errors, session id, deltas vs whole messages", () => {
   assert.ok(events.some((e) => e.kind === "session" && e.id === "c30000ea-5896-40d2-be0c-8f542f7bf371"));
 });
 
+test("Pi: session header, streamed text, tools, errors", () => {
+  // Shapes from Pi's documented JSON mode (docs/json.md).
+  const events = feedAll(agents.piParser(), [
+    { type: "session", version: 3, id: "0b6a5c1e-pi", timestamp: "2026-11-30T10:00:00.000Z", cwd: "/tmp/ws" },
+    { type: "agent_start" },
+    { type: "message_start", message: { role: "user", content: "Fix it" } },
+    { type: "message_start", message: { role: "assistant", content: [], stopReason: "pending" } },
+    { type: "message_update", assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "Fixed " } },
+    { type: "message_update", assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "it." } },
+    { type: "message_update", assistantMessageEvent: { type: "toolcall_start", contentIndex: 1, id: "c1", toolName: "edit" } },
+    { type: "tool_execution_start", toolCallId: "c1", toolName: "read", args: {} },
+    { type: "message_end", message: { role: "assistant", stopReason: "toolUse" } },
+    { type: "message_start", message: { role: "assistant", content: [] } },
+    { type: "message_update", assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "Done." } },
+    { type: "message_update", assistantMessageEvent: { type: "error", reason: "error", error: { message: "429 rate limited" } } },
+    { type: "message_end", message: { role: "assistant", stopReason: "error", errorMessage: "429 rate limited" } },
+    { type: "auto_retry_end", success: false, attempt: 3, finalError: "overloaded" },
+    { type: "agent_settled", aborted: false },
+  ]);
+  assert.equal(textOf(events), "Fixed it.\n\nDone.");
+  assert.ok(events.some((e) => e.kind === "session" && e.id === "0b6a5c1e-pi"));
+  assert.ok(events.some((e) => e.kind === "activity" && e.label === "Editing the document…"));
+  assert.ok(events.some((e) => e.kind === "activity" && e.label === "Reading the document…"));
+  const errors = events.filter((e) => e.kind === "error").map((e) => e.message);
+  assert.deepEqual(errors, ["429 rate limited", "overloaded"]);
+});
+
 test("createParser picks the right parser", () => {
   const codexLine = JSON.stringify({ type: "thread.started", thread_id: "t" });
   assert.deepEqual(agents.createParser("codex").feed(codexLine), [{ kind: "session", id: "t" }]);

@@ -1,5 +1,5 @@
 //! AI assistant bridge: runs the user's own agent CLIs (Claude Code, OpenAI
-//! Codex, GitHub Copilot CLI).
+//! Codex, GitHub Copilot CLI, Pi).
 //!
 //! Sarala stores no keys or tokens. Each CLI keeps its own sign-in (an OAuth
 //! browser flow run by the CLI itself); Sarala only starts the CLI.
@@ -34,6 +34,7 @@ pub enum Agent {
     ClaudeCode,
     Codex,
     Copilot,
+    Pi,
 }
 
 impl Agent {
@@ -42,6 +43,7 @@ impl Agent {
             Agent::ClaudeCode => "claude",
             Agent::Codex => "codex",
             Agent::Copilot => "copilot",
+            Agent::Pi => "pi",
         }
     }
 
@@ -50,6 +52,9 @@ impl Agent {
             Agent::ClaudeCode => &["auth", "login"],
             Agent::Codex => &["login"],
             Agent::Copilot => &["login"],
+            // Pi signs in from its own terminal UI (`/login`); this is only a
+            // fallback, since its status is never reported as signed out.
+            Agent::Pi => &["auth", "login"],
         }
     }
 
@@ -126,6 +131,34 @@ impl Agent {
                 if let Some(m) = model {
                     a.extend([s("--model"), s(m)]);
                 }
+            }
+            Agent::Pi => {
+                a.extend(["--mode", "json"].map(s));
+                // Only file tools (no bash), and nothing discovered from disk:
+                // no extensions, skills, prompt templates, themes, AGENTS.md /
+                // CLAUDE.md, MCP servers or trust-gated project config. Pi's
+                // own model, provider and sign-in (~/.pi/agent) still apply.
+                a.extend(["--tools", "read,edit,write"].map(s));
+                a.extend(
+                    [
+                        "--no-extensions",
+                        "--no-skills",
+                        "--no-prompt-templates",
+                        "--no-themes",
+                        "--no-context-files",
+                        "--no-mcp",
+                        "--no-approve",
+                    ]
+                    .map(s),
+                );
+                if let Some(id) = session {
+                    a.extend([s("--session"), s(id)]);
+                }
+                if let Some(m) = model {
+                    a.extend([s("--model"), s(m)]);
+                }
+                // `--` so a prompt starting with "-" isn't read as a flag.
+                a.extend([s("--"), s(prompt)]);
             }
         }
         a
@@ -400,7 +433,9 @@ fn status_blocking(agent: Agent, override_path: Option<String>) -> AgentStatus {
             }
             None => (None, None),
         },
-        Agent::Copilot => (None, None),
+        // Copilot has no status command; Pi's (`pi auth check`) needs a
+        // provider name, which is Pi's own configuration to know.
+        Agent::Copilot | Agent::Pi => (None, None),
     };
     AgentStatus {
         installed: true,
@@ -740,7 +775,7 @@ mod tests {
     #[test]
     #[ignore]
     fn live_status() {
-        for agent in [Agent::ClaudeCode, Agent::Codex, Agent::Copilot] {
+        for agent in [Agent::ClaudeCode, Agent::Codex, Agent::Copilot, Agent::Pi] {
             let s = status_blocking(agent, None);
             println!(
                 "{agent:?}: installed={} path={:?} version={:?} signed_in={:?} account={:?}",
@@ -768,6 +803,19 @@ mod tests {
         let fresh = Agent::Codex.run_args("go", None, Some("gpt-5"));
         assert_eq!(fresh[0], "exec");
         assert_ne!(fresh[1], "resume");
+    }
+
+    #[test]
+    fn pi_has_only_file_tools_and_no_discovery() {
+        let a = Agent::Pi.run_args("-x fix it", Some("s1"), Some("anthropic/sonnet"));
+        assert_eq!(a[0..2], ["--mode", "json"]);
+        assert!(a.windows(2).any(|w| w == ["--tools", "read,edit,write"]));
+        for flag in ["--no-extensions", "--no-skills", "--no-context-files", "--no-mcp"] {
+            assert!(a.contains(&flag.to_string()), "{flag}");
+        }
+        assert!(a.windows(2).any(|w| w == ["--session", "s1"]));
+        assert!(a.windows(2).any(|w| w == ["--model", "anthropic/sonnet"]));
+        assert_eq!(a[a.len() - 2..], ["--", "-x fix it"]);
     }
 
     #[test]

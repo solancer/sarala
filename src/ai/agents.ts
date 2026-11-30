@@ -168,8 +168,73 @@ export function copilotParser(): AgentParser {
   };
 }
 
+/**
+ * Pi: `pi --mode json`. The first line is a `session` header carrying the id
+ * to resume with; text streams as `message_update` events wrapping an
+ * `assistantMessageEvent` (`text_delta`, `toolcall_start`, `error`…). A retry
+ * that finally gives up reports through `auto_retry_end`.
+ */
+export function piParser(): AgentParser {
+  let hasText = false;
+  let newMessage = false;
+  let errored = false;
+  const errorText = (v: unknown): string | null => str(v) ?? str(obj(v)?.message) ?? str(obj(v)?.errorMessage);
+  return {
+    feed(line) {
+      const e = parseLine(line);
+      if (!e) return [];
+      const msg = obj(e.message);
+      switch (e.type) {
+        case "session": {
+          const id = str(e.id);
+          return id ? [{ kind: "session", id }] : [];
+        }
+        case "message_start":
+          if (msg?.role === "assistant") newMessage = true;
+          return [];
+        case "message_update": {
+          const ev = obj(e.assistantMessageEvent);
+          if (!ev) return [];
+          if (ev.type === "text_delta") {
+            const d = str(ev.delta);
+            if (!d) return [];
+            const delta = hasText && newMessage ? `\n\n${d}` : d;
+            hasText = true;
+            newMessage = false;
+            return [{ kind: "text", delta }];
+          }
+          if (ev.type === "toolcall_start") return [{ kind: "activity", label: activityFor(str(ev.toolName) ?? "") }];
+          if (ev.type === "thinking_start") return [{ kind: "activity", label: "Thinking…" }];
+          if (ev.type === "error") {
+            errored = true;
+            return [{ kind: "error", message: errorText(ev.error) ?? str(ev.reason) ?? "Pi reported an error." }];
+          }
+          return [];
+        }
+        case "tool_execution_start":
+          return [{ kind: "activity", label: activityFor(str(e.toolName) ?? "") }];
+        case "message_end": {
+          // A failed model call can end without a streamed error event.
+          const failed = msg?.role === "assistant" && msg.stopReason === "error";
+          const text = failed && !errored ? str(msg.errorMessage) : null;
+          return text ? [{ kind: "error", message: text }] : [];
+        }
+        case "auto_retry_end":
+          if (e.success === false) {
+            return [{ kind: "error", message: errorText(e.finalError) ?? "Pi gave up after retrying." }];
+          }
+          return [];
+        default:
+          return [];
+      }
+    },
+  };
+}
+
 export function createParser(agent: AgentId): AgentParser {
   switch (agent) {
+    case "pi":
+      return piParser();
     case "codex":
       return codexParser();
     case "copilot":

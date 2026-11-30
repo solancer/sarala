@@ -99,7 +99,7 @@ function Diff(props: { before: string; after: string }) {
 type StatusTone = "ready" | "warn" | "off" | "unknown";
 
 const VENDOR: Record<AgentId, string> = {
-  "claude-code": "Anthropic", codex: "OpenAI", copilot: "GitHub", mock: "Development",
+  "claude-code": "Anthropic", codex: "OpenAI", copilot: "GitHub", pi: "Pi", mock: "Development",
 };
 
 /** "codex-cli 0.158.0" / "2.1.285 (Claude Code)" → "v0.158.0". */
@@ -322,7 +322,7 @@ function Onboarding() {
     <div class="ai-hero">
       <div class="ai-orb" aria-hidden="true"><AiIcon name="sparkle" /></div>
       <h2 class="ai-hero-title">Write with an AI agent</h2>
-      <p class="ai-hero-lede">Use Claude Code, Codex, or GitHub Copilot on this document.</p>
+      <p class="ai-hero-lede">Use Claude Code, Codex, GitHub Copilot, or Pi on this document.</p>
       <ul class="ai-features">
         <li><AiIcon name="chat" /><span><strong>Ask and review.</strong> Questions, summaries, and feedback on the whole document or a selection.</span></li>
         <li><AiIcon name="diff" /><span><strong>You approve every edit.</strong> Changes arrive as diffs to accept or reject; undo works as usual.</span></li>

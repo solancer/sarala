@@ -9,7 +9,7 @@
 import type { Reference } from "./document";
 import type { Proposal } from "./proposals";
 
-export type AgentId = "claude-code" | "codex" | "copilot" | "mock";
+export type AgentId = "claude-code" | "codex" | "copilot" | "pi" | "mock";
 
 export type AgentEvent =
   | { kind: "text"; delta: string }
