@@ -73,6 +73,15 @@ export const AGENTS: AgentInfo[] = [
       { label: "npm", command: "npm install -g @github/copilot", os: ALL, note: NODE },
     ],
   },
+  {
+    id: "pi", label: "Pi", blurb: "Any provider · uses Pi's own model and sign-in",
+    url: "https://pi.dev/",
+    install: [
+      { label: "Installer", command: "curl -fsSL https://pi.dev/install.sh | sh", os: UNIX, note: TERMINAL },
+      { label: "Installer", command: "irm https://pi.dev/install.ps1 | iex", os: ["windows"], note: POWERSHELL },
+      { label: "npm", command: "npm install -g --ignore-scripts @earendil-works/pi-coding-agent", os: ALL, note: "Needs Node.js 22.19 or later." },
+    ],
+  },
   ...(DEV ? [{ id: "mock" as const, label: "Mock agent (dev only)", blurb: "Scripted, for development", install: [], url: "" }] : []),
 ];
 

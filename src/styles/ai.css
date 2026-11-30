@@ -832,11 +832,12 @@
    are monochrome, so they take the theme's ink and work on dark themes too. */
 .ai-agent-mark[data-agent="claude-code"] { background: color-mix(in srgb, #d97757 16%, transparent); color: #d97757; }
 .ai-agent-mark[data-agent="codex"],
-.ai-agent-mark[data-agent="copilot"] { background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink); }
+.ai-agent-mark[data-agent="copilot"],
+.ai-agent-mark[data-agent="pi"] { background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink); }
 .ai-agent-mark .ai-logo-fill { width: 18px; height: 18px; }
 .ai-agent-mark.sm .ai-logo-fill { width: 12px; height: 12px; }
 .ai-tab-ic[data-agent="claude-code"] { color: #d97757; opacity: 1; }
-.ai-tab-ic[data-agent="codex"], .ai-tab-ic[data-agent="copilot"] { color: var(--ink); }
+.ai-tab-ic[data-agent="codex"], .ai-tab-ic[data-agent="copilot"], .ai-tab-ic[data-agent="pi"] { color: var(--ink); }
 
 .ai-agent-menu { width: 330px; padding: 6px; }
 .ai-agent-menu .ai-menu-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 4px 6px 8px; }
